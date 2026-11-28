@@ -104,4 +104,5 @@ export const Govinda05Video: React.FC = () => {
       />
     </AbsoluteFill>
   );
-};
+};export const DamodaraVideo = Govinda05Video;
+export const TOTAL = 9770;
