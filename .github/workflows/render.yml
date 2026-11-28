@@ -8,7 +8,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+        part: [1,15]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,7 +27,7 @@ jobs:
           N=$(printf "%02d" ${{ matrix.part }})
           mkdir -p out
           echo "part $N frames $S-$E"
-          npx remotion render src/index.ts Damodara out/part_$N.mp4 --frames=$S-$E --codec=h264 --crf=18 --muted --gl=swangle --concurrency=4
+          npx remotion render src/index.ts Damodara out/part_$N.mp4 --frames=$S-$E --codec=h264 --crf=18 --muted --gl=swangle --concurrency=2 --timeout=180000
       - uses: actions/upload-artifact@v4
         with:
           name: part-${{ matrix.part }}
