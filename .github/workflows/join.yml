@@ -1,0 +1,32 @@
+name: join-video05
+on:
+  workflow_dispatch:
+jobs:
+  join:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Download all 20 parts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p parts
+          RUN1=$(gh run list --workflow=render.yml -L 5 --json databaseId,headSha --jq ".[] | select(.headSha | startswith(\"1fa49f0\")) | .databaseId" | head -n 1)
+          RUN2=$(gh run list --workflow=render.yml -L 5 --json databaseId,headSha --jq ".[] | select(.headSha | startswith(\"d2c216c\")) | .databaseId" | head -n 1)
+          echo "RUN1=$RUN1 RUN2=$RUN2"
+          gh run download "$RUN1" -D parts
+          gh run download "$RUN2" -D parts
+          find parts -name "part_*.mp4" | sort
+      - name: Join and add audio
+        run: |
+          for f in $(find parts -name "part_*.mp4" | sort); do echo "file '$PWD/$f'" >> list.txt; done
+          wc -l list.txt
+          mkdir -p final
+          ffmpeg -y -f concat -safe 0 -i list.txt -i public/mix05.m4a -map 0:v -map 1:a -c copy -shortest final/video05_final.mp4
+          ffprobe -v error -show_entries format=duration -of csv=p=0 final/video05_final.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video05_final
+          path: final/video05_final.mp4
+          retention-days: 7
