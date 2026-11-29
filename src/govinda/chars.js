@@ -277,6 +277,10 @@ function girl(o) {
   } else if (o.prop === "butter") {
     s += limb([[-28, tt + 8], [-36, tt + 30], [-12, tt + 42]], skin, 12) + limb([[28, tt + 8], [36, tt + 30], [12, tt + 42]], skin, 12);
     s += matki(0, tt + 36, 0.75) + EN(0, tt + 22, 12, 7, "#fff7d1") + bangle(-25, tt + 37, 6) + bangle(25, tt + 37, 6) + hand(-11, tt + 44, skin, 8) + hand(11, tt + 44, skin, 8);
+  } else if (o.pose && (o.pose.L || o.pose.R)) {
+    const pl = o.pose.L, pr = o.pose.R;
+    s += pl ? posedArm(-1, pl, 28, tt + 8, skin, 12) : limb([[-28, tt + 8], [-38, tt + 34], [-36, tt + 56]], skin, 12) + hand(-36, tt + 58, skin, 8);
+    s += pr ? posedArm(1, pr, 28, tt + 8, skin, 12) : limb([[28, tt + 8], [38, tt + 34], [36, tt + 56]], skin, 12) + hand(36, tt + 58, skin, 8);
   } else {
     s += limb([[-28, tt + 8], [-38, tt + 34], [-36, tt + 56]], skin, 12) + hand(-36, tt + 58, skin, 8) + limb([[28, tt + 8], [38, tt + 34], [36, tt + 56]], skin, 12) + hand(36, tt + 58, skin, 8);
   }

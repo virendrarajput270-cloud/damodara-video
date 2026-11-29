@@ -5,6 +5,9 @@ import React from "react";
 import { AbsoluteFill, Audio, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { Cam, camPath, clamp01, lerp, smoother, rnd, LIGHTS, Stage, Overlay, Card, Ground, House, Tree3, Cloud3, FarHills, Hill, Disc, Pillar3 } from "../govinda/stage";
 import { Actor, Actors, VILLAGE_HOUSES } from "../govinda/sets";
+import { actorPos } from "../govinda/framing";
+import * as G from "./geom";
+import * as P from "./props";
 import * as paint from "../govinda/paint";
 import { fixActors, shotKeys } from "../govinda/framing";
 import LINES from "./lines.json";
@@ -134,35 +137,127 @@ const walk = (x1: number, r: R, z1 = ZK) => ({ x1, z1, f0: r.from, f1: r.to });
 const b = (loc: Loc, lens: Lens, fx: number, a: BDef["a"], c?: BDef["c"], o: Partial<BDef> = {}): BDef => ({ loc, lens, fx, a, c, ...o });
 
 // recurring cards
-const churnCard = (X: XF, x: number, f: number) => <Card x={X(x)} z={ZK + 8} svg={churnSVG(f)} box={[-80, -270, 80, 4]} />;
-const tiedCards = (X: XF, n = 4, closed = false) => <>
-  <Card x={X(160)} z={ZK - 16} svg={ukhalSVG} box={[-70, -120, 70, 2]} />
-  <Card x={X(120)} z={ZK + 4} s={0.8} svg={ropeSVG(-320, n, closed)} box={[-420, -160, 80, 0]} /></>;
-const ropeCard = (X: XF, kx: number, yx: number, n: number, closed = false) => <Card x={X(kx)} z={ZK + 4} s={0.8} svg={ropeSVG((yx - kx) / 0.8, n, closed)} box={[-Math.abs(yx - kx) / 0.8 - 80, -170, 80, 0]} />;
 const petals = (f: number, x: number, X: XF, n = 7) => Array.from({ length: n }, (_, i) => { const t = (f * 0.018 + i * 0.143) % 1; return <Card key={`p${i}`} x={X(x + (i - 3) * 16 + Math.sin(f * 0.1 + i) * 10)} y={-420 + 420 * t} z={ZK + 6} svg={petalSVG(i)} box={[-12, -12, 12, 12]} />; });
-const monkeys = (f: number, X: XF, xs: number[], hop = 1) => xs.map((x, i) => <Card key={`m${i}`} x={X(x)} z={ZK - 30 + i * 18} svg={monkeySVG(f * hop, i)} box={[-40, -130, 80, 2]} s={0.9} />);
 const kajal = (X: XF, x: number, y = 0) => <Card x={X(x)} y={y} z={ZK + 3} s={0.8} svg={`<path d="M -22 -272 Q -26 -250 -20 -232 M 22 -272 Q 26 -250 20 -232" stroke="#1d1424" stroke-width="5" fill="none" stroke-linecap="round" opacity="0.8"/>`} box={[-40, -290, 40, -220]} />;
-const butterFace = (X: XF, x: number, y = 0) => <Card x={X(x)} y={y} z={ZK + 3} s={0.8} svg={`<ellipse cx="-34" cy="-262" rx="11" ry="7" fill="#fff1b8"/><ellipse cx="34" cy="-262" rx="11" ry="7" fill="#fff1b8"/><ellipse cx="6" cy="-236" rx="8" ry="5" fill="#fff1b8"/>`} box={[-50, -290, 50, -220]} />;
+
+// ------------------------------------------------------------ v3: props ATTACHED to hands (IK) + realistic sitting / tying scenes
+type Sc = { a: Actor[]; c: (X: XF) => React.ReactNode };
+const S = (loc: Loc, lens: Lens, fx: number, fn: (f: number, p: number, r: R) => Sc, o: Partial<BDef> = {}): BDef => ({ loc, lens, fx, a: (f, p, r) => fn(f, p, r).a, c: (f, p, X, r) => fn(f, p, r).c(X), ...o });
+type Hd = { x: number; y: number };
+const hand = (X: XF, h: Hd, svg: string, z = ZK + 6) => <Card x={X(h.x)} y={h.y} z={z} svg={svg} box={[-300, -300, 300, 170]} />;
+const skirt = (X: XF, x: number, w: number) => <Card x={X(x)} z={ZK + 10} svg={P.skirtSpread(w)} box={[-w / 2 - 14, -64, w / 2 + 14, 26]} />;
+const ukhalC = (X: XF, x: number) => <Card x={X(x)} z={ZK - 16} svg={ukhalSVG} box={[-70, -120, 70, 2]} />;
+const cupSVG = `<path d="M -13 -22 L 13 -22 L 9 8 L -9 8 Z" fill="#d9a066" stroke="${INK}" stroke-width="3"/><ellipse cx="0" cy="-22" rx="13" ry="4" fill="#fffaf0" stroke="${INK}" stroke-width="2.5"/><circle cx="0" cy="0" r="9" fill="#f3c9a2" stroke="${INK}" stroke-width="3"/>`;
+const monkeys = (f: number, X: XF, xs: number[], hop = 1) => xs.map((x, i) => <Card key={`m${i}`} x={X(x)} z={ZK - 30 + i * 18} svg={P.monkey(f * hop, i, true)} box={[-60, -130, 90, 4]} s={0.9} flip={x > 400} />);
+/** butter falling from Krishna's hand, drops + splats on the ground */
+const butterRain = (f: number, X: XF, hx: number, n = 7) => <>
+  {Array.from({ length: n }, (_, i) => { const t = (f * 0.028 + i / n) % 1; return <Card key={`bd${i}`} x={X(hx + ((i * 37) % 60) - 30)} y={-210 * (1 - t * t)} z={ZK + 12} svg={P.butterDrop(5 + (i % 3))} box={[-12, -16, 12, 16]} />; })}
+  {[-34, 30, 84].map((d, i) => <Card key={`sp${i}`} x={X(hx + d)} z={ZK + 9} svg={P.splat(i)} box={[-80, -24, 90, 10]} />)}</>;
+
+/** Yashoda sits beside the churn pot, right hand on the swinging rod */
+const churnS = (yx: number, expr = "smile", plus?: { a?: Actor[]; c?: (X: XF, f: number) => React.ReactNode }) => (f: number): Sc => {
+  const sw = P.churnSwing(f), px = 62, yy = 100, rh = G.aimW(G.RIG_Y, yx, yy, 1, yx + px + 0.9 * sw * 0.45, -98);
+  return { a: [ya(yx, { y: yy, expr, pose: { R: { ...rh.pose, front: true } } }), ...(plus?.a ?? [])], c: (X) => <>
+    <Card x={X(yx + px)} z={ZK + 4} s={0.9} svg={P.churnPot(f)} box={[-80, -170, 80, 4]} />{skirt(X, yx, 300)}{plus?.c?.(X, f)}</> };
+};
+/** Yashoda holds Krishna in her lap (arms around him); milk = she gives him milk from a cup */
+const lapS = (yx: number, milk = false, plus?: (X: XF, f: number) => React.ReactNode) => (f: number): Sc => {
+  const yy = 110, kx = yx + 104, ky = 98, ls = G.aimW(G.RIG_Y, yx, yy, -1, kx - 44, -22), rs = milk ? G.aimW(G.RIG_Y, yx, yy, 1, kx + 38, -96) : G.aimW(G.RIG_Y, yx, yy, 1, kx + 44, -22);
+  return { a: [ya(yx, { y: yy, expr: "happy", pose: { L: ls.pose, R: rs.pose } }), kr(kx, { y: ky, s: 0.95, expr: milk ? "calm" : "happy" })], c: (X) => <>
+    {skirt(X, yx + 14, 260)}{milk && hand(X, rs, cupSVG, ZK + 7)}{plus?.(X, f)}</> };
+};
+const akimbo = (yx: number, expr: string, plus?: (X: XF) => React.ReactNode) => (f: number, p: number): Sc => {
+  const l = G.aimW(G.RIG_Y, yx, 0, -1, yx - 52, -138), r = G.aimW(G.RIG_Y, yx, 0, 1, yx + 52, -138);
+  return { a: [ya(yx, { expr: p > 0.5 && expr === "angry" ? "angry" : expr, pose: { L: l.pose, R: r.pose } })], c: (X) => <>{plus?.(X)}</> };
+};
+/** Yashoda holding the stick (up = raised to strike, low = hanging), attached to her hand every frame, also while walking */
+const yStick = (base: Actor, f: number, up = true) => {
+  const p = actorPos(base, f), ay = base.y ?? 0, h = G.aimW(G.RIG_Y, p.x, ay, 1, p.x + (up ? 70 : 40), ay + (up ? -250 : -105));
+  return { act: { ...base, pose: { ...(base.pose || {}), R: { ...h.pose, front: up } } } as Actor, card: (X: XF) => hand(X, h, P.stickHeld(up ? 14 : 62, "#f3c9a2"), p.z + 6) };
+};
+const chase = (list: (f: number, r: R) => Actor[], up = true, plus?: (f: number, X: XF) => React.ReactNode) => (f: number, p: number, r: R): Sc => {
+  const acts = list(f, r), i = acts.findIndex((a) => a.id === "yashoda"), s = yStick(acts[i], f, up); acts[i] = s.act;
+  return { a: acts, c: (X) => <>{s.card(X)}{plus?.(f, X)}</> };
+};
+/** L22: Yashoda catches Krishna: her right hand holds his hand (hands at the same point), stick in her left hand */
+const catchS = (yx: number, kx: number, yexp: string, kexp: string, plus?: (X: XF) => React.ReactNode) => (f: number): Sc => {
+  const M = { x: (yx + kx) / 2, y: -150 }, yr = G.aimW(G.RIG_Y, yx, 0.01, 1, M.x, M.y), kl = G.aimW(G.RIG_K, kx, 0, -1, M.x, M.y), ls = G.aimW(G.RIG_Y, yx, 0.01, -1, yx - 62, -250);
+  return { a: [ya(yx, { y: 0.01, expr: yexp, pose: { R: yr.pose, L: { ...ls.pose, front: true } } }), kr(kx, { expr: kexp, pose: { L: kl.pose } })], c: (X) => <>{hand(X, ls, P.stickHeld(-14, "#f3c9a2"), ZK + 6)}{plus?.(X)}</> };
+};
+/** L23: she lets go of the stick, it flies and tumbles, lands on the ground; then she kneels and holds him */
+const throwS = (yx: number, kx: number) => (f: number, p: number): Sc => {
+  const M = { x: (yx + kx) / 2, y: -150 }, yr = G.aimW(G.RIG_Y, yx, 0.01, 1, M.x, M.y), kl = G.aimW(G.RIG_K, kx, 0, -1, M.x, M.y), ls = G.aimW(G.RIG_Y, yx, 0.01, -1, yx - 62, -250);
+  const t = clamp01((p - 0.28) / 0.5), ex = yx - 230;
+  const held = p < 0.28, pose: any = { R: yr.pose }; if (held) pose.L = { ...ls.pose, front: true };
+  const c = (X: XF) => held ? hand(X, ls, P.stickHeld(-14, "#f3c9a2"), ZK + 6)
+    : <Card x={X(lerp(ls.x, ex, t))} y={lerp(ls.y - 120, -10, t) - 90 * Math.sin(t * Math.PI)} z={ZK + 6} svg={P.stickFlying(t < 1 ? -14 - 560 * t : 84)} box={[-200, -200, 200, 200]} />;
+  return { a: [ya(yx, { y: 0.01, expr: "sad", pose }), kr(kx, { expr: "sad", pose: { L: kl.pose } })], c };
+};
+const stickLying = (X: XF, x: number) => <Card x={X(x)} y={-9} z={ZK + 12} svg={P.stickFlying(84)} box={[-200, -200, 200, 200]} />;
+/** Yashoda kneels beside Krishna, one hand on his shoulder */
+const kneelS = (kx: number, yexp: string, kexp: string, plus?: (X: XF) => React.ReactNode) => (f: number): Sc => {
+  const yx = kx - 100, yy = 100, rs = G.aimW(G.RIG_Y, yx, yy, 1, kx - 24, -126);
+  return { a: [ya(yx, { y: yy, z: ZK + 6, expr: yexp, pose: { R: rs.pose } }), kr(kx, { expr: kexp })], c: (X) => <>{skirt(X, yx, 210)}{plus?.(X)}</> };
+};
+/** the waist rope: Krishna at kx, Yashoda kneeling at his side with her hand at the rope gap (or knot); n = ropes joined */
+const tieS = (kx: number, n: number, o: { closed?: boolean; yexp?: string; kexp?: string; yx?: number; coil?: number; gap?: number; extra?: (X: XF, f: number) => React.ReactNode; acts?: Actor[]; noUkhal?: boolean } = {}) => (f: number): Sc => {
+  const yx = o.yx ?? kx - 90, yy = 100, gap = o.gap ?? 14, tg = o.closed ? { x: kx + 2 * Math.sin(f * 0.2), y: -72 } : { x: kx - 0.8 * gap + 5 * Math.sin(f * 0.17), y: -77.6 + 2 * Math.sin(f * 0.3) }, rh = G.aimW(G.RIG_Y, yx, yy, 1, tg.x, tg.y);
+  return { a: [kr(kx, { expr: o.kexp ?? "calm" }), ya(yx, { y: yy, z: ZK + 6, expr: o.yexp ?? "calm", pose: { R: rh.pose } }), ...(o.acts ?? [])], c: (X) => <>
+    {!o.noUkhal && ukhalC(X, kx + 230)}
+    <Card x={X(kx)} z={ZK + 4} s={0.8} svg={P.ropeRing(n, !!o.closed, gap)} box={[-70, -140, 70, 0]} />
+    {o.closed && !o.noUkhal && <Card x={X(kx)} z={ZK + 3} s={0.8} svg={P.ropeToUkhal(262)} box={[-60, -160, 360, 0]} />}
+    {skirt(X, yx - 6, 240)}
+    <Card x={X(yx - 170)} z={ZK + 12} svg={P.coil(o.coil ?? n)} box={[-90, -110, 90, 6]} />
+    {o.extra?.(X, f)}</> };
+};
+/** two ropes joined: both hands on the knot between them */
+const joinS = (kx: number, n: number) => (f: number): Sc => {
+  const yx = kx - 120, yy = 100, J = { x: yx + 10, y: -70 }, r = G.aimW(G.RIG_Y, yx, yy, 1, J.x + 6, J.y), l = G.aimW(G.RIG_Y, yx, yy, -1, J.x - 6, J.y), ox = kx - 35, oy = -64;
+  return { a: [kr(kx, { expr: "calm" }), ya(yx, { y: yy, z: ZK + 6, expr: "calm", pose: { L: l.pose, R: r.pose } })], c: (X) => <>
+    {ukhalC(X, kx + 230)}
+    <Card x={X(kx)} z={ZK + 4} s={0.8} svg={P.ropeRing(n, false)} box={[-70, -140, 70, 0]} />
+    <Card x={X(ox)} y={oy} z={ZK + 5} svg={P.ropeLine(J.x - ox, J.y - oy, 14, 1)} box={[-260, -90, 120, 90]} />
+    <Card x={X(J.x)} y={J.y} z={ZK + 8} svg={P.knotBig} box={[-20, -20, 30, 24]} />
+    {skirt(X, yx - 6, 250)}<Card x={X(yx - 170)} z={ZK + 12} svg={P.coil(n)} box={[-90, -110, 90, 6]} /></> };
+};
+const sweat = (X: XF, x: number) => <Card x={X(x)} z={ZK + 12} svg={`<path d="M 40 -150 Q 50 -130 40 -118 Q 30 -130 40 -150 Z" fill="#bfe6ff" stroke="${INK}" stroke-width="2"/>`} box={[20, -170, 70, -100]} />;
+const sparkC = (X: XF, x: number, f: number) => <Card x={X(x)} z={ZK + 6} svg={P.sparkles(f)} box={[-140, -380, 140, -180]} />;
+/** Krishna on the ukhal: right hand up to the chhinka, left hand holds butter toward the monkeys */
+const ukhalK = (kx: number, f: number, mouth = false, o: Partial<Actor> = {}) => {
+  const rh = G.aimW(G.RIG_K, kx, -112, 1, mouth ? kx + 14 : kx + 22, mouth ? -268 : -330), lh = G.aimW(G.RIG_K, kx, -112, -1, kx - 120, -200);
+  return { act: kr(kx, { y: -112, pose: { R: { ...rh.pose, front: true }, L: lh.pose }, ...o }), lh };
+};
+/** L13: Krishna throws a stone at the matki */
+const stoneS = (kx: number, mx: number, mode: "hold" | "throw" | "after") => (f: number, p: number): Sc => {
+  const lh = G.aimW(G.RIG_K, kx, 0, -1, kx - 46, -160), t = mode === "throw" ? clamp01((p - 0.4) / 0.4) : mode === "after" ? 1 : 0, flying = mode === "throw" && t > 0 && t < 1;
+  const broken = mode === "after" || (mode === "throw" && t >= 1);
+  return { a: [kr(kx, { expr: mode === "after" ? "smile" : mode === "throw" ? "angry" : "pout", pose: mode === "after" ? undefined : { L: { ...lh.pose, front: true } } })], c: (X) => <>
+    <Card x={X(mx)} z={ZK + 4} svg={matkiSVG(broken ? 1 : 0)} box={[-100, -100, 100, 4]} />
+    {mode === "after" && <Card x={X(mx)} z={ZK + 2} svg={curdSVG(clamp01(p * 1.5 + 0.3))} box={[-200, -40, 200, 4]} />}
+    {mode !== "after" && !flying && !broken && hand(X, lh, P.stoneHeld(), ZK + 6)}
+    {flying && <Card x={X(lerp(lh.x, mx, t))} y={lerp(lh.y, -24, t) - 70 * Math.sin(t * Math.PI)} z={ZK + 6} svg={P.stoneFlying(t * 540)} box={[-40, -40, 40, 40]} />}</> };
+};
+const tiedCards = (X: XF, kx = 120, closed = true, n = 6) => <>{ukhalC(X, kx + 230)}<Card x={X(kx)} z={ZK + 4} s={0.8} svg={P.ropeRing(n, closed)} box={[-70, -140, 70, 0]} />{closed && <Card x={X(kx)} z={ZK + 3} s={0.8} svg={P.ropeToUkhal(262)} box={[-60, -160, 360, 0]} />}</>;
 
 // each script line -> its shots (equal time slices)
 const BEATS: Record<number, BDef[]> = {
   // ---- HOOK L01-L05
   1: [
-    b("yard", "low", 140, () => [kr(120, { expr: "smile" }), ya(-300, { expr: "sad" })], (f, p, X) => tiedCards(X)),
-    b("yard", "full", -60, () => [kr(120, { expr: "smile" }), ya(-300, { expr: "sad" })], (f, p, X) => tiedCards(X)),
+    b("yard", "low", 200, () => [kr(120, { expr: "smile" }), ya(-300, { expr: "sad" })], (f, p, X) => tiedCards(X)),
+    b("yard", "full", 30, () => [kr(120, { expr: "smile" }), ya(-300, { expr: "sad" })], (f, p, X) => tiedCards(X)),
     b("yard", "close", -300, () => [kr(120, { expr: "calm" }), ya(-300, { expr: "sad" })], (f, p, X) => tiedCards(X)),
   ],
   2: [
-    b("yard", "xclose", -100, () => [kr(120, { expr: "smile" }), ya(-300, { expr: "calm" })], (f, p, X) => <><Card x={X(-100)} z={ZK + 12} svg={gapSVG} box={[-200, -110, 200, 0]} />{tiedCards(X)}</>, { tod: "golden" }),
-    b("yard", "close", 120, () => [kr(120, { expr: "happy" }), ya(-300, { expr: "calm" })], (f, p, X) => tiedCards(X)),
+    b("yard", "xclose", 120, () => [kr(120, { expr: "smile" }), ya(-300, { expr: "calm" })], (f, p, X) => tiedCards(X, 120, false, 1), { tod: "golden" }),
+    b("yard", "close", 160, () => [kr(120, { expr: "happy" }), ya(-300, { expr: "calm" })], (f, p, X) => tiedCards(X)),
   ],
   3: [
-    b("yard", "xclose", -60, () => [kr(120, { expr: "calm" }), ya(-300, { expr: "calm" })], (f, p, X) => <>{tiedCards(X)}<Card x={X(-60)} z={ZK + 14} svg={glowSVG(clamp01(p * 2))} box={[-260, -500, 260, 100]} s={0.8} noFog /></>, { tr: "flash" }),
-    b("yard", "mid", 120, () => [kr(120, { expr: "calm" }), ya(-300, { expr: "calm" })], (f, p, X) => <>{tiedCards(X)}<Card x={X(120)} z={ZK - 6} svg={glowSVG(0.9)} box={[-260, -500, 260, 100]} s={0.8} noFog /></>),
-    b("yard", "wide", 0, () => [kr(120, { expr: "calm" }), ya(-300, { expr: "calm" })], (f, p, X) => <>{tiedCards(X)}<Card x={X(120)} z={ZK - 6} svg={glowSVG(1)} box={[-260, -500, 260, 100]} noFog /></>),
+    b("yard", "xclose", 120, () => [kr(120, { expr: "calm" }), ya(-300, { expr: "calm" })], (f, p, X) => <>{tiedCards(X)}<Card x={X(120)} z={ZK - 6} svg={glowSVG(clamp01(p * 2))} box={[-260, -500, 260, 100]} s={0.8} noFog /></>, { tr: "flash" }),
+    b("yard", "mid", 150, () => [kr(120, { expr: "calm" }), ya(-300, { expr: "calm" })], (f, p, X) => <>{tiedCards(X)}<Card x={X(120)} z={ZK - 6} svg={glowSVG(0.9)} box={[-260, -500, 260, 100]} s={0.8} noFog /></>),
+    b("yard", "wide", 40, () => [kr(120, { expr: "calm" }), ya(-300, { expr: "calm" })], (f, p, X) => <>{tiedCards(X)}<Card x={X(120)} z={ZK - 6} svg={glowSVG(1)} box={[-260, -500, 260, 100]} noFog /></>),
   ],
   4: [
-    b("yard", "high", 0, () => [ya(-120, { y: SEAT, expr: "smile" })], (f, p, X) => churnCard(X, -120, f), { tod: "morning", tr: "dissolve" }),
+    S("yard", "full", -60, churnS(-120, "smile"), { cy: -150, tod: "morning", tr: "dissolve" }),
     b("yard", "xclose", -320, () => [], (f, p, X) => <Card x={X(-320)} z={ZK + 4} svg={matkiSVG(0)} box={[-100, -100, 100, 4]} />, { tod: "morning" }),
   ],
   5: [
@@ -173,163 +268,163 @@ const BEATS: Record<number, BDef[]> = {
   ],
   // ---- R1 L06-L16: the butter pot
   6: [
-    b("yard", "high", 0, () => [ya(-120, { y: SEAT, expr: "smile" })], (f, p, X) => churnCard(X, -120, f), { tod: "morning", tr: "dissolve" }),
-    b("yard", "full", -120, () => [ya(-120, { y: SEAT, expr: "smile" })], (f, p, X) => churnCard(X, -120, f)),
+    S("yard", "full", -60, churnS(-120, "smile"), { cy: -150, tod: "morning", tr: "dissolve" }),
+    S("yard", "full", -60, churnS(-120, "smile")),
   ],
   7: [
-    b("yard", "close", -120, () => [ya(-120, { y: SEAT, expr: "happy", tilt: 3 * Math.sin(0) })], (f, p, X) => churnCard(X, -120, f)),
-    b("yard", "low", -100, () => [ya(-120, { y: SEAT, expr: "smile" })], (f, p, X) => churnCard(X, -120, f)),
+    S("yard", "close", -90, churnS(-120, "happy")),
+    S("yard", "low", -70, churnS(-120, "smile")),
   ],
   8: [
-    b("rasoi", "mid", -300, () => [], undefined, { cy: -420 }),
-    b("rasoi", "mid", 420, () => [], (f, p, X) => <Card x={X(400)} z={ZK - 100} svg={chhinkaSVG(f)} box={[-90, -780, 90, 0]} />, { cy: -430 }),
-    b("rasoi", "wide", 60, () => [], (f, p, X) => <Card x={X(400)} z={ZK - 100} svg={chhinkaSVG(f)} box={[-90, -780, 90, 0]} />),
-    b("yard", "full", 150, (f) => [ya(-120, { y: SEAT, expr: "smile" }), kr(560, { expr: "smile", flip: true })], (f, p, X) => churnCard(X, -120, f)),
+    S("yard", "mid", -30, churnS(-170, "happy", { a: [kr(90, { expr: "happy" })], c: (X, f) => sparkC(X, 90, f) })),
+    S("yard", "close", 90, (f) => ({ a: [kr(90, { expr: "happy" }), ya(-170, { y: 100, expr: "happy" })], c: (X) => <>{sparkC(X, 90, f)}{skirt(X, -170, 300)}</> })),
+    b("rasoi", "wide", 80, (f) => [kr(40, { expr: "smile" })], (f, p, X) => <><Card x={X(400)} z={ZK - 100} svg={chhinkaSVG(f)} box={[-90, -780, 90, 0]} />{sparkC(X, 40, f)}</>),
+    S("yard", "full", 150, (f, p, r) => churnS(-120, "smile", { a: [kr(560, { expr: "smile", flip: true })] })(f)),
   ],
   9: [
-    b("yard", "wide", 120, (f, p, r) => [ya(-120, { y: SEAT, expr: "smile" }), kr(700, { expr: "happy", walk: walk(40, r) })], (f, p, X) => churnCard(X, -120, f)),
-    b("yard", "mid", -40, () => [ya(-120, { y: SEAT, expr: "surprise" }), kr(10, { expr: "smile" })], (f, p, X) => <Card x={X(-120)} z={ZK + 8} svg={matkiSVG(0)} box={[-80, -100, 80, 4]} />),
+    S("yard", "wide", 120, (f, p, r) => churnS(-120, "smile", { a: [kr(700, { expr: "happy", walk: walk(40, r) })] })(f)),
+    S("yard", "mid", -40, (f) => churnS(-120, "surprise", { a: [kr(60, { expr: "smile" })] })(f)),
   ],
   10: [
-    b("yard", "ots", -130, () => [ya(-130, { prop: "baby", expr: "happy" })], (f, p, X) => <Card x={X(-300)} z={ZK + 4} svg={matkiSVG(0)} box={[-80, -100, 80, 4]} />),
-    b("yard", "close", -130, () => [ya(-130, { prop: "baby", expr: "happy" })]),
+    S("yard", "ots", -100, lapS(-130)),
+    S("yard", "close", -100, lapS(-130, true)),
   ],
   11: [
-    b("yard", "close", -120, () => [ya(-130, { prop: "baby", expr: "happy", tilt: 2 })]),
-    b("yard", "ots", -130, () => [ya(-130, { prop: "baby", expr: "smile" })]),
-    b("yard", "full", -130, () => [ya(-130, { prop: "baby", expr: "happy" })], (f, p, X) => <Card x={X(-300)} z={ZK + 4} svg={matkiSVG(0)} box={[-80, -100, 80, 4]} />),
+    S("yard", "close", -100, lapS(-130, true)),
+    S("yard", "ots", -100, lapS(-130)),
+    S("yard", "full", -130, lapS(-130, false, (X) => <Card x={X(-330)} z={ZK + 4} svg={matkiSVG(0)} box={[-80, -100, 80, 4]} />)),
   ],
   12: [
     b("rasoi", "mid", -480, (f) => [], (f, p, X, r) => <Card x={X(-480)} z={ZK} svg={stoveSVG(f, clamp01(p * 1.6))} box={[-100, -240, 100, 2]} />, { cy: -120 }),
     b("yard", "mid", -150, (f, p, r) => [ya(-120, { expr: "surprise", walk: walk(-900, r) }), kr(-30, { expr: "sad" })], (f, p, X) => <Card x={X(-300)} z={ZK + 4} svg={matkiSVG(0)} box={[-80, -100, 80, 4]} />),
   ],
   13: [
-    b("yard", "low", -240, () => [kr(-200, { expr: "pout" })], (f, p, X) => <><Card x={X(-320)} z={ZK + 4} svg={matkiSVG(0)} box={[-80, -100, 80, 4]} /><Card x={X(-160)} z={ZK + 6} svg={stoneSVG} box={[-30, -40, 30, 2]} /></>),
-    b("yard", "close", -300, () => [kr(-200, { expr: "angry" })], (f, p, X) => <Card x={X(-320)} z={ZK + 4} svg={matkiSVG(p > 0.5 ? 1 : 0)} box={[-100, -100, 100, 4]} />),
-    b("yard", "wide", -250, () => [kr(-200, { expr: "smile" })], (f, p, X) => <><Card x={X(-320)} z={ZK + 4} svg={matkiSVG(1)} box={[-100, -100, 100, 4]} /><Card x={X(-320)} z={ZK + 2} svg={curdSVG(clamp01(p * 1.5 + 0.3))} box={[-200, -40, 200, 4]} /></>),
+    S("yard", "low", -240, stoneS(-200, -330, "hold")),
+    S("yard", "close", -260, stoneS(-200, -330, "throw")),
+    S("yard", "wide", -250, stoneS(-200, -330, "after")),
   ],
   14: [
-    b("rasoi", "mid", 400, (f) => [kr(400, { y: -112, expr: "smile", pose: { R: { a: 160, b: 10, l1: 30, l2: 28 } } })], (f, p, X) => <><Card x={X(400)} z={ZK - 100} svg={chhinkaSVG(f)} box={[-90, -780, 90, 0]} /><Card x={X(400)} z={ZK - 10} svg={ukhalSVG} box={[-70, -120, 70, 2]} />{monkeys(f, X, [250, 560, 640])}</>),
-    b("rasoi", "low", 450, (f) => [kr(400, { y: -112, expr: "happy" })], (f, p, X) => <><Card x={X(400)} z={ZK - 100} svg={chhinkaSVG(f)} box={[-90, -780, 90, 0]} /><Card x={X(400)} z={ZK - 10} svg={ukhalSVG} box={[-70, -120, 70, 2]} />{monkeys(f, X, [250, 560, 640], 2)}</>),
+    b("rasoi", "mid", 400, (f) => [ukhalK(400, f, false, { expr: "smile" }).act], (f, p, X) => { const k = ukhalK(400, f); return <><Card x={X(400)} z={ZK - 100} svg={chhinkaSVG(f)} box={[-90, -780, 90, 0]} />{ukhalC(X, 400)}{hand(X, k.lh, P.butterHeld(), ZK + 6)}{monkeys(f, X, [250, 560, 640])}</>; }),
+    b("rasoi", "low", 450, (f) => [ukhalK(400, f, false, { expr: "happy" }).act], (f, p, X) => { const k = ukhalK(400, f); return <><Card x={X(400)} z={ZK - 100} svg={chhinkaSVG(f)} box={[-90, -780, 90, 0]} />{ukhalC(X, 400)}{hand(X, k.lh, P.butterHeld(), ZK + 6)}{monkeys(f, X, [250, 560, 640], 2)}</>; }),
   ],
   15: [
-    b("rasoi", "close", 400, () => [kr(400, { y: -112, expr: "happy" })], (f, p, X) => <><Card x={X(400)} z={ZK - 10} svg={ukhalSVG} box={[-70, -120, 70, 2]} />{butterFace(X, 400, -112)}</>),
-    b("rasoi", "mid", 520, () => [kr(400, { y: -112, expr: "happy" })], (f, p, X) => <><Card x={X(400)} z={ZK - 10} svg={ukhalSVG} box={[-70, -120, 70, 2]} />{monkeys(f, X, [250, 560, 640, 720], 2.5)}</>),
-    b("rasoi", "full", 300, () => [kr(400, { y: -112, expr: "smile" }), { id: "cow1", kind: "cow", x: 900, z: ZK - 60, flip: true }], (f, p, X) => <><Card x={X(400)} z={ZK - 10} svg={ukhalSVG} box={[-70, -120, 70, 2]} />{monkeys(f, X, [250, 560, 640], 2)}</>),
-    b("rasoi", "xclose", 400, () => [kr(400, { y: -112, expr: "happy" })], (f, p, X) => <><Card x={X(400)} z={ZK - 10} svg={ukhalSVG} box={[-70, -120, 70, 2]} />{butterFace(X, 400, -112)}</>),
+    b("rasoi", "close", 400, (f) => [ukhalK(400, f, true, { expr: "happy", opts: { butterFace: true } }).act], (f, p, X) => { const k = ukhalK(400, f, true); return <>{ukhalC(X, 400)}{hand(X, k.lh, P.butterHeld(), ZK + 6)}{butterRain(f, X, 280)}</>; }),
+    b("rasoi", "mid", 440, (f) => [ukhalK(400, f, true, { expr: "happy", opts: { butterFace: true } }).act], (f, p, X) => { const k = ukhalK(400, f, true); return <>{ukhalC(X, 400)}{hand(X, k.lh, P.butterHeld(), ZK + 6)}{butterRain(f, X, 280)}{monkeys(f, X, [210, 560, 640, 720], 2.5)}</>; }),
+    b("rasoi", "full", 300, (f) => [ukhalK(400, f, true, { expr: "smile", opts: { butterFace: true } }).act, { id: "cow1", kind: "cow", x: 900, z: ZK - 60, flip: true }], (f, p, X) => { const k = ukhalK(400, f, true); return <>{ukhalC(X, 400)}{hand(X, k.lh, P.butterHeld(), ZK + 6)}{butterRain(f, X, 280)}{monkeys(f, X, [210, 560, 640], 2)}</>; }),
+    b("rasoi", "xclose", 400, (f) => [ukhalK(400, f, true, { expr: "happy", opts: { butterFace: true } }).act], (f, p, X) => { const k = ukhalK(400, f, true); return <>{ukhalC(X, 400)}{hand(X, k.lh, P.butterHeld(), ZK + 6)}{butterRain(f, X, 280)}</>; }),
   ],
   16: [
-    b("rasoi", "low", -100, (f, p, r) => [ya(-300, { expr: "angry" })], (f, p, X) => <><Card x={X(-180)} z={ZK + 6} svg={matkiSVG(1)} box={[-100, -100, 100, 4]} />{[0, 1, 2, 3].map((i) => <Card key={`f${i}`} x={X(-60 + i * 110)} z={ZK + 6 + (i % 2) * 8} svg={footSVG} box={[-20, -14, 40, 2]} />)}</>),
-    b("rasoi", "mid", -300, (f, p) => [ya(-300, { expr: p < 0.5 ? "surprise" : "angry", pose: { L: { a: 150, b: 30, l1: 30, l2: 28 } } })], (f, p, X) => <Card x={X(-180)} z={ZK + 6} svg={matkiSVG(1)} box={[-100, -100, 100, 4]} />),
+    S("rasoi", "low", -100, akimbo(-300, "angry", (X) => <><Card x={X(-180)} z={ZK + 6} svg={matkiSVG(1)} box={[-100, -100, 100, 4]} />{[0, 1, 2, 3].map((i) => <Card key={`f${i}`} x={X(-60 + i * 110)} z={ZK + 6 + (i % 2) * 8} svg={footSVG} box={[-20, -14, 40, 2]} />)}</>)),
+    S("rasoi", "mid", -300, (f, p) => akimbo(-300, p < 0.5 ? "surprise" : "angry", (X) => <Card x={X(-180)} z={ZK + 6} svg={matkiSVG(1)} box={[-100, -100, 100, 4]} />)(f, p)),
   ],
   // ---- R2 L17-L25: the chase
   17: [
-    b("yard", "low", -100, (f, p, r) => [kr(200, { expr: "smile", walk: walk(-300, r), flip: true }), ya(-100, { expr: "angry", walk: walk(-200, r) })], (f, p, X) => <><Card x={X(160)} z={ZK - 16} svg={ukhalSVG} box={[-70, -120, 70, 2]} /><Card x={X(-40)} z={ZK + 4} svg={stickSVG} box={[-20, -280, 30, 2]} /></>),
-    b("yard", "wide", -150, (f, p, r) => [kr(-400, { expr: "happy", walk: walk(-900, r) }), ya(-650, { expr: "angry", walk: walk(-1000, r) })]),
+    S("yard", "low", -100, chase((f, r) => [kr(0, { expr: "smile", walk: walk(-420, r), flip: true }), ya(240, { expr: "angry", walk: walk(-190, r) })], true, (f, X) => ukhalC(X, 160))),
+    S("yard", "wide", -450, chase((f, r) => [kr(-400, { expr: "happy", walk: walk(-900, r) }), ya(-120, { expr: "angry", walk: walk(-640, r) })])),
   ],
   18: [
-    b("yard", "wide", -300, (f, p, r) => [kr(300, { expr: "happy", walk: walk(-700, r) }), ya(60, { expr: "angry", walk: walk(-500, r) })]),
-    b("yard", "full", 300, (f, p, r) => [kr(-200, { expr: "happy", walk: walk(900, r) }), ya(-480, { expr: "angry", walk: walk(520, r) }), gp("g1", 560, { expr: "happy" }), gp("g2", 760, { expr: "happy" })]),
-    b("yard", "low", -100, (f, p, r) => [ya(500, { expr: "angry", walk: walk(-300, r) })]),
+    S("yard", "wide", -300, chase((f, r) => [kr(300, { expr: "happy", walk: walk(-700, r) }), ya(520, { expr: "angry", walk: walk(-460, r) })])),
+    S("yard", "full", 300, chase((f, r) => [kr(-200, { expr: "happy", walk: walk(900, r) }), ya(-480, { expr: "angry", walk: walk(520, r) }), gp("g1", 560, { expr: "happy" }), gp("g2", 760, { expr: "happy" })])),
+    S("yard", "low", -100, chase((f, r) => [ya(500, { expr: "angry", walk: walk(-300, r) })])),
   ],
   19: [
-    b("yard", "mid", 0, (f) => [kr(Math.sin(f * 0.09) * 150, { expr: "smile", flip: Math.cos(f * 0.09) < 0 }), ya(-260, { expr: "angry" })], (f, p, X) => <Card x={X(0)} z={ZK + 25} svg={postSVG} box={[-60, -450, 60, 2]} />),
-    b("yard", "full", 0, (f) => [kr(Math.sin(f * 0.09 + 2) * 150, { expr: "happy" }), ya(-200 + Math.sin(f * 0.05) * 60, { expr: "surprise" })], (f, p, X) => <Card x={X(0)} z={ZK + 25} svg={postSVG} box={[-60, -450, 60, 2]} />),
-    b("yard", "low", 0, (f) => [kr(Math.sin(f * 0.09 + 4) * 150, { expr: "smile" }), ya(-220, { expr: "angry" })], (f, p, X) => <Card x={X(0)} z={ZK + 25} svg={postSVG} box={[-60, -450, 60, 2]} />),
+    S("yard", "mid", 0, chase((f) => [kr(Math.sin(f * 0.09) * 150, { expr: "smile", flip: Math.cos(f * 0.09) < 0 }), ya(-260, { expr: "angry" })], true, (f, X) => <Card x={X(0)} z={ZK + 25} svg={postSVG} box={[-60, -450, 60, 2]} />)),
+    S("yard", "full", 0, chase((f) => [kr(Math.sin(f * 0.09 + 2) * 150, { expr: "happy" }), ya(-200 + Math.sin(f * 0.05) * 60, { expr: "surprise" })], true, (f, X) => <Card x={X(0)} z={ZK + 25} svg={postSVG} box={[-60, -450, 60, 2]} />)),
+    S("yard", "low", 0, chase((f) => [kr(Math.sin(f * 0.09 + 4) * 150, { expr: "smile" }), ya(-220, { expr: "angry" })], true, (f, X) => <Card x={X(0)} z={ZK + 25} svg={postSVG} box={[-60, -450, 60, 2]} />)),
   ],
   20: [
-    b("yard", "low", -140, () => [ya(-140, { expr: "sad" })], (f, p, X) => <>{petals(f, -140, X, 8)}</>),
-    b("yard", "mid", -140, (f) => [ya(-140, { expr: "sad", tilt: 2 * Math.sin(f * 0.3) })], (f, p, X) => <>{petals(f, -140, X, 8)}</>),
+    S("yard", "low", -140, chase(() => [ya(-140, { expr: "sad" })], false, (f, X) => <>{petals(f, -140, X, 8)}</>)),
+    S("yard", "mid", -140, chase((f) => [ya(-140, { expr: "sad", tilt: 2 * Math.sin(f * 0.3) })], false, (f, X) => <>{petals(f, -140, X, 8)}</>)),
   ],
   21: [
-    b("yard", "wide", 0, (f, p, r) => [kr(800, { expr: "happy", walk: walk(-800, r) }), ya(1100, { expr: "sad", walk: walk(-500, r) })], undefined, { tod: "golden", tr: "dissolve" }),
-    b("yard", "high", -100, (f, p, r) => [kr(-300, { expr: "happy", walk: walk(300, r) }), ya(-700, { expr: "sad", walk: walk(-100, r) })], undefined, { tod: "golden" }),
-    b("yard", "full", 0, (f, p, r) => [ya(-200, { expr: "sad" }), kr(150, { expr: "smile" })], undefined, { tod: "golden" }),
+    S("yard", "wide", 0, chase((f, r) => [kr(800, { expr: "happy", walk: walk(-800, r) }), ya(1100, { expr: "sad", walk: walk(-500, r) })], false), { tod: "golden", tr: "dissolve" }),
+    S("yard", "high", -100, chase((f, r) => [kr(-300, { expr: "happy", walk: walk(300, r) }), ya(-700, { expr: "sad", walk: walk(-100, r) })], false), { tod: "golden" }),
+    S("yard", "full", 0, chase(() => [ya(-200, { expr: "sad" }), kr(150, { expr: "smile" })], false), { tod: "golden" }),
   ],
   22: [
-    b("yard", "full", -20, () => [ya(-90, { expr: "happy" }), kr(60, { expr: "sad" })], undefined, { tod: "morning", tr: "dissolve" }),
-    b("yard", "close", 60, () => [ya(-90, { expr: "sad" }), kr(60, { expr: "sad" })], (f, p, X) => kajal(X, 60)),
+    S("yard", "full", -20, catchS(-60, 40, "happy", "sad"), { tod: "morning", tr: "dissolve" }),
+    S("yard", "close", 0, catchS(-60, 40, "sad", "sad", (X) => kajal(X, 40))),
   ],
   23: [
-    b("yard", "low", -40, (f) => [ya(-90, { expr: "sad" }), kr(60, { expr: "sad" })], (f, p, X) => <Card x={X(-40 + 190 * p)} y={-80 * Math.sin(p * 3)} z={ZK + 8} svg={stickSVG} box={[-20, -280, 30, 2]} rotY={0} />),
-    b("yard", "mid", -10, () => [ya(-90, { y: 60, expr: "sad" }), kr(60, { expr: "sad" })], (f, p, X) => kajal(X, 60)),
+    S("yard", "low", -100, throwS(-60, 40)),
+    S("yard", "mid", -20, kneelS(60, "sad", "sad", (X) => <>{kajal(X, 60)}{stickLying(X, -230)}</>)),
   ],
   24: [
-    b("yard", "close", -90, (f, p) => [ya(-90, { y: 60, expr: p < 0.4 ? "angry" : "sad" }), kr(60, { expr: "sad" })]),
-    b("yard", "close", 60, () => [ya(-90, { y: 60, expr: "sad" }), kr(60, { expr: "sad" })], (f, p, X) => kajal(X, 60)),
-    b("yard", "full", -20, () => [ya(-90, { y: 60, expr: "sad" }), kr(60, { expr: "calm" })]),
+    S("yard", "close", 0, kneelS(60, "sad", "sad", (X) => stickLying(X, -230))),
+    S("yard", "close", 60, kneelS(60, "sad", "sad", (X) => <>{kajal(X, 60)}{stickLying(X, -230)}</>)),
+    S("yard", "full", -20, kneelS(60, "sad", "calm", (X) => stickLying(X, -230))),
   ],
   25: [
-    b("yard", "mid", -100, (f, p) => [ya(-160, { expr: "calm", flip: p < 0.5 }), kr(120, { expr: "sad" })], (f, p, X) => <Card x={X(260)} z={ZK - 16} svg={ukhalSVG} box={[-70, -120, 70, 2]} />),
-    b("rasoi", "close", -300, () => [], (f, p, X) => <Card x={X(-300)} y={-120} z={ZK - 250} svg={coilSVG(4)} box={[-70, -80, 70, 4]} />),
+    S("yard", "mid", -100, (f, p) => ({ a: [ya(-160, { expr: "calm", flip: p < 0.5 }), kr(120, { expr: "sad" })], c: (X) => <>{ukhalC(X, 260)}{stickLying(X, -330)}</> })),
+    S("rasoi", "close", -300, (f) => { const yx = -330, yy = 100, rs = G.aimW(G.RIG_Y, yx, yy, 1, yx + 112, -62); return { a: [ya(yx, { y: yy, expr: "calm", pose: { R: rs.pose } })], c: (X) => <>{skirt(X, yx, 240)}<Card x={X(yx + 120)} z={ZK + 4} svg={P.coil(4)} box={[-90, -110, 90, 6]} /></> }; }),
   ],
   // ---- R3 L26-L35: the rope that was too short
   26: [
-    b("yard", "xclose", 0, () => [kr(0, { expr: "calm" }), ya(-300, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -300, 1)),
-    b("yard", "mid", -150, () => [kr(0, { expr: "calm" }), ya(-300, { expr: "smile" })], (f, p, X) => ropeCard(X, 0, -300, 1)),
+    S("yard", "xclose", -20, tieS(0, 1)),
+    S("yard", "mid", -40, tieS(0, 1, { yexp: "smile" })),
   ],
   27: [
-    b("yard", "xclose", -100, () => [kr(0, { expr: "calm" }), ya(-300, { expr: "smile" })], (f, p, X) => ropeCard(X, 0, -300, 2)),
-    b("yard", "mid", -150, () => [kr(0, { expr: "calm" }), ya(-300, { expr: "surprise" })], (f, p, X) => ropeCard(X, 0, -300, 2)),
+    S("yard", "close", -60, joinS(0, 2)),
+    S("yard", "xclose", -20, tieS(0, 2, { yexp: "surprise" })),
   ],
   28: [
-    b("yard", "close", -300, (f, p) => [kr(0, { expr: "calm" }), ya(-300, { expr: p < 0.5 ? "calm" : "surprise", tilt: 2 * Math.sin(f * 0.1) })], (f, p, X) => ropeCard(X, 0, -300, 2)),
-    b("yard", "xclose", -140, () => [kr(0, { expr: "calm" }), ya(-300, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -300, 2)),
-    b("yard", "full", -150, () => [kr(0, { expr: "smile" }), ya(-300, { expr: "surprise" })], (f, p, X) => ropeCard(X, 0, -300, 2)),
+    S("yard", "close", -60, (f) => tieS(0, 2, { yexp: f % 100 < 50 ? "calm" : "surprise" })(f)),
+    S("yard", "xclose", -20, tieS(0, 2)),
+    S("yard", "full", -60, tieS(0, 2, { yexp: "surprise", kexp: "smile" })),
   ],
   29: [
-    b("yard", "wide", -100, (f, p, r) => [kr(0, { expr: "calm" }), ya(-420, { expr: "calm" }), gp("g1", 520, { expr: "smile" })], (f, p, X) => <>{ropeCard(X, 0, -420, 3)}<Card x={X(-500)} z={ZK + 16} svg={coilSVG(2)} box={[-70, -80, 70, 4]} /></>),
-    b("yard", "mid", -150, () => [kr(0, { expr: "calm" }), ya(-420, { expr: "calm" }), gp("g1", 520, { expr: "smile" }), gp("g2", 700, { expr: "surprise" })], (f, p, X) => <>{ropeCard(X, 0, -420, 4)}<Card x={X(-500)} z={ZK + 16} svg={coilSVG(4)} box={[-70, -80, 70, 4]} /></>),
-    b("yard", "wide", -60, () => [kr(0, { expr: "calm" }), ya(-300, { expr: "calm" }), gp("g1", 400, { expr: "smile" }), gp("g2", 560, { expr: "surprise" }), gp("g3", -560, { expr: "happy" })], (f, p, X) => <>{ropeCard(X, 0, -300, 6)}<Card x={X(-420)} z={ZK + 16} svg={coilSVG(6)} box={[-70, -100, 70, 4]} /></>),
+    S("yard", "wide", -40, tieS(0, 3, { coil: 3, acts: [gp("g1", 520, { expr: "smile" })] })),
+    S("yard", "mid", -60, tieS(0, 4, { coil: 4, acts: [gp("g1", 520, { expr: "smile" }), gp("g2", 700, { expr: "surprise" })] })),
+    S("yard", "wide", -40, tieS(0, 6, { coil: 6, acts: [gp("g1", 400, { expr: "smile" }), gp("g2", 560, { expr: "surprise" }), gp("g3", -560, { expr: "happy" })] })),
   ],
   30: [
     b("yard", "close", 520, () => [gp("g1", 520, { expr: "happy" }), kr(0, { expr: "calm" })]),
     b("yard", "close", 700, () => [gp("g2", 700, { expr: "surprise" })]),
-    b("yard", "mid", 600, () => [gp("g1", 520, { expr: "sad" }), gp("g2", 700, { expr: "sad" }), kr(0, { expr: "calm" })]),
+    S("yard", "mid", 300, tieS(0, 6, { acts: [gp("g1", 520, { expr: "sad" }), gp("g2", 700, { expr: "sad" })] })),
   ],
   31: [
-    b("yard", "mid", 600, (f, p, r) => [gp("g1", 520, { expr: "talk", talk: [r.from, r.to] }), gp("g2", 700, { expr: "surprise" }), ya(-300, { expr: "calm" }), kr(0, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -300, 6)),
-    b("yard", "close", -300, () => [ya(-300, { expr: "calm" }), kr(0, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -300, 6)),
-    b("yard", "full", 100, () => [gp("g1", 520, { expr: "smile" }), gp("g2", 700, { expr: "pout" }), gp("g3", -700, { expr: "surprise" }), ya(-300, { expr: "calm" }), kr(0, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -300, 6)),
-    b("yard", "close", -300, (f) => [ya(-300, { expr: "calm", tilt: 2 * Math.sin(f * 0.2) }), kr(0, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -300, 6)),
-    b("yard", "wide", 0, () => [ya(-300, { expr: "calm" }), kr(0, { expr: "smile" }), gp("g1", 520, { expr: "surprise" }), gp("g3", -700, { expr: "happy" })], (f, p, X) => ropeCard(X, 0, -300, 6)),
+    S("yard", "mid", 300, (f, p, r) => tieS(0, 6, { acts: [gp("g1", 520, { expr: "talk", talk: [r.from, r.to] }), gp("g2", 700, { expr: "surprise" })] })(f)),
+    S("yard", "close", -60, tieS(0, 6)),
+    S("yard", "full", 100, tieS(0, 6, { acts: [gp("g1", 520, { expr: "smile" }), gp("g2", 700, { expr: "pout" }), gp("g3", -700, { expr: "surprise" })] })),
+    S("yard", "close", -60, (f) => tieS(0, 6, { yexp: f % 60 < 30 ? "calm" : "smile" })(f)),
+    S("yard", "wide", 0, tieS(0, 6, { kexp: "smile", acts: [gp("g1", 520, { expr: "surprise" }), gp("g3", -700, { expr: "happy" })] })),
   ],
   32: [
-    b("yard", "wide", -380, () => [kr(0, { expr: "calm" }), ya(-760, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -760, 6)),
-    b("yard", "high", -380, () => [kr(0, { expr: "calm" }), ya(-760, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -760, 6)),
-    b("yard", "sky" as Lens, 0, () => [kr(0, { expr: "calm" }), ya(-760, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -760, 6)),
+    S("yard", "wide", -200, (f) => { const yx = -560, rh = G.aimW(G.RIG_Y, yx, 0, 1, yx + 60, -112); return { a: [kr(0, { expr: "calm" }), ya(yx, { expr: "calm", pose: { R: rh.pose } })], c: (X) => <>{ukhalC(X, 230)}<Card x={X(0)} z={ZK + 4} s={0.8} svg={P.ropeRing(6, false)} box={[-70, -140, 70, 0]} /><Card x={X(rh.x)} y={rh.y} z={ZK + 12} svg={P.ropeLine(-12 - rh.x, -78 - rh.y, 70, 5)} box={[-100, -300, 900, 300]} />{hand(X, rh, `<circle cx="0" cy="0" r="10" fill="#f3c9a2" stroke="${INK}" stroke-width="3"/>`)}</> }; }),
+    S("yard", "high", -200, tieS(0, 6, { coil: 6 })),
+    S("yard", "sky" as Lens, 0, tieS(0, 6, { coil: 6 })),
   ],
   33: [
-    b("yard", "close", -300, (f) => [ya(-300, { expr: "sad", tilt: 2.5 * Math.sin(f * 0.8) }), kr(0, { expr: "calm" })], (f, p, X) => <><Card x={X(-300)} z={ZK + 5} svg={`<path d="M 52 -372 Q 62 -352 52 -342 Q 42 -352 52 -372 Z" fill="#bfe6ff" stroke="${INK}" stroke-width="2"/>`} box={[30, -390, 80, -330]} />{ropeCard(X, 0, -300, 6)}</>),
-    b("yard", "xclose", -200, () => [ya(-300, { expr: "calm" }), kr(0, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -300, 6)),
+    S("yard", "close", -60, (f) => tieS(0, 6, { yexp: "sad", extra: (X) => sweat(X, -90) })(f)),
+    S("yard", "xclose", -20, tieS(0, 6)),
   ],
   34: [
-    b("yard", "close", -300, (f, p, r) => [ya(-300, { expr: "calm", talk: [r.from, r.to] }), kr(0, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -300, 6)),
-    b("yard", "xclose", -300, (f, p, r) => [ya(-300, { expr: "calm", talk: [r.from, r.to] })], undefined),
-    b("yard", "mid", -150, () => [ya(-300, { expr: "sad" }), kr(0, { expr: "calm" })], (f, p, X) => ropeCard(X, 0, -300, 6)),
+    S("yard", "close", -60, (f, p, r) => tieS(0, 6, { yexp: "talk" })(f)),
+    S("yard", "xclose", -90, (f, p, r) => ({ a: [ya(-90, { y: 100, expr: "talk", talk: [r.from, r.to] })], c: (X) => skirt(X, -96, 240) })),
+    S("yard", "mid", -40, tieS(0, 6, { yexp: "sad" })),
   ],
   35: [
-    b("yard", "close", 0, () => [kr(0, { expr: "calm" }), ya(-300, { expr: "sad" })], (f, p, X) => ropeCard(X, 0, -300, 6), { tod: "golden" }),
-    b("yard", "close", -300, () => [kr(0, { expr: "calm" }), ya(-300, { expr: "sad" })], (f, p, X) => ropeCard(X, 0, -300, 6), { tod: "golden" }),
+    S("yard", "close", -40, tieS(0, 6, { yexp: "sad" }), { tod: "golden" }),
+    S("yard", "close", -60, tieS(0, 6, { yexp: "sad", extra: (X) => sweat(X, -90) }), { tod: "golden" }),
   ],
   // ---- E L36-L42: the answer
   36: [
-    b("yard", "mid", -100, (f, p, r) => [kr(0, { expr: "calm", walk: walk(-110, r) }), ya(-300, { expr: "sad" })], (f, p, X) => ropeCard(X, -50, -300, 6), { tod: "golden" }),
-    b("yard", "xclose", -60, () => [kr(-110, { expr: "calm" }), ya(-300, { expr: "sad" })], (f, p, X) => ropeCard(X, -110, -300, 6, p > 0.7), { tod: "golden" }),
+    S("yard", "mid", -40, (f, p) => tieS(0, 6, { yexp: "sad", kexp: "smile", gap: 14 * (1 - 0.6 * p) })(f), { tod: "golden" }),
+    S("yard", "xclose", -20, (f, p) => tieS(0, 6, { yexp: "happy", kexp: "smile", closed: p > 0.7, gap: 7 })(f), { tod: "golden" }),
   ],
   37: [
-    b("yard", "xclose", -110, () => [kr(-110, { expr: "happy" }), ya(-300, { expr: "happy" })], (f, p, X) => <>{ropeCard(X, -110, -300, 6, true)}<Card x={X(-110)} z={ZK - 6} svg={glowSVG(clamp01(p * 1.6))} box={[-260, -500, 260, 100]} s={0.8} noFog /></>, { tod: "golden", tr: "flash" }),
-    b("yard", "mid", -190, () => [kr(-110, { expr: "happy" }), ya(-300, { expr: "happy" })], (f, p, X) => <>{ropeCard(X, -110, -300, 6, true)}<Card x={X(-110)} z={ZK - 6} svg={glowSVG(0.9)} box={[-260, -500, 260, 100]} s={0.8} noFog /></>, { tod: "golden" }),
+    S("yard", "xclose", -20, (f, p) => { const s = tieS(0, 6, { yexp: "happy", kexp: "happy", closed: true })(f); return { a: s.a, c: (X) => <>{s.c(X)}<Card x={X(0)} z={ZK - 6} svg={glowSVG(clamp01(p * 1.6))} box={[-260, -500, 260, 100]} s={0.8} noFog /></> }; }, { tod: "golden", tr: "flash" }),
+    S("yard", "mid", -80, (f) => { const s = tieS(0, 6, { yexp: "happy", kexp: "happy", closed: true })(f); return { a: s.a, c: (X) => <>{s.c(X)}<Card x={X(0)} z={ZK - 6} svg={glowSVG(0.9)} box={[-260, -500, 260, 100]} s={0.8} noFog /></> }; }, { tod: "golden" }),
   ],
   38: [
-    b("yard", "close", -110, () => [kr(-110, { expr: "calm", filter: "brightness(0.25)" }), ya(-300, { expr: "calm" })], (f, p, X) => <Card x={X(-110)} z={ZK + 5} s={0.8} svg={starsSVG(f)} box={[-100, -340, 100, 0]} />, { tod: "divine", tr: "dissolve" }),
-    b("yard", "wide", -110, () => [kr(-110, { expr: "calm", filter: "brightness(0.25)" }), ya(-300, { expr: "calm" })], (f, p, X) => <Card x={X(-110)} z={ZK + 5} s={0.8} svg={starsSVG(f)} box={[-100, -340, 100, 0]} />, { tod: "divine" }),
-    b("yard", "mid", -190, () => [kr(-110, { expr: "happy" }), ya(-300, { expr: "smile" })], (f, p, X) => ropeCard(X, -110, -300, 6, true), { tod: "divine" }),
+    b("yard", "close", 0, () => [kr(0, { expr: "calm", filter: "brightness(0.25)" }), ya(-300, { expr: "calm" })], (f, p, X) => <><Card x={X(0)} z={ZK + 5} s={0.8} svg={starsSVG(f)} box={[-100, -340, 100, 0]} />{tiedCards(X, 0)}</>, { tod: "divine", tr: "dissolve" }),
+    b("yard", "wide", 0, () => [kr(0, { expr: "calm", filter: "brightness(0.25)" }), ya(-300, { expr: "calm" })], (f, p, X) => <><Card x={X(0)} z={ZK + 5} s={0.8} svg={starsSVG(f)} box={[-100, -340, 100, 0]} />{tiedCards(X, 0)}</>, { tod: "divine" }),
+    S("yard", "mid", -60, tieS(0, 6, { closed: true, yexp: "smile", kexp: "happy" }), { tod: "divine" }),
   ],
   39: [
-    b("yard", "wide", -100, () => [ya(-280, { expr: "happy" }), kr(-80, { expr: "happy" })], (f, p, X) => <><Card x={X(60)} z={ZK - 16} svg={ukhalSVG} box={[-70, -120, 70, 2]} />{ropeCard(X, -80, -280, 6, true)}</>, { tod: "morning", tr: "dissolve" }),
-    b("yard", "full", -150, () => [ya(-280, { expr: "happy" }), kr(-80, { expr: "happy" })], (f, p, X) => <><Card x={X(60)} z={ZK - 16} svg={ukhalSVG} box={[-70, -120, 70, 2]} />{ropeCard(X, -80, -280, 6, true)}</>, { tod: "morning" }),
-    b("yard", "close", -80, () => [ya(-280, { expr: "happy" }), kr(-80, { expr: "happy" })], (f, p, X) => ropeCard(X, -80, -280, 6, true), { tod: "morning" }),
+    S("yard", "wide", -40, tieS(0, 6, { closed: true, yexp: "happy", kexp: "happy" }), { tod: "morning", tr: "dissolve" }),
+    S("yard", "full", -60, tieS(0, 6, { closed: true, yexp: "happy", kexp: "happy" }), { tod: "morning" }),
+    S("yard", "close", -60, tieS(0, 6, { closed: true, yexp: "happy", kexp: "happy" }), { tod: "morning" }),
   ],
   40: [
     b("yard", "high", -150, () => [ya(-150, { expr: "happy" })], (f, p, X) => <Card x={X(-150)} z={ZK - 6} svg={raysSVG(1)} box={[-460, -700, 460, 0]} noFog />, { tod: "divine", tr: "dissolve" }),
@@ -338,13 +433,13 @@ const BEATS: Record<number, BDef[]> = {
     b("yard", "full", -100, () => [ya(-150, { expr: "happy" }), kr(40, { expr: "happy" })], (f, p, X) => <Card x={X(-150)} z={ZK - 6} svg={raysSVG(0.8)} box={[-460, -700, 460, 0]} noFog />, { tod: "divine" }),
   ],
   41: [
-    b("yard", "xclose", -110, () => [kr(-110, { expr: "happy" }), ya(-300, { expr: "happy" })], (f, p, X) => <>{ropeCard(X, -110, -300, 6, true)}<Card x={X(-110)} z={ZK - 6} svg={glowSVG(0.9)} box={[-260, -500, 260, 100]} s={0.8} noFog /></>, { tod: "divine" }),
-    b("yard", "close", -110, () => [kr(-110, { expr: "happy" })], (f, p, X) => <Card x={X(-110)} z={ZK - 6} svg={glowSVG(1)} box={[-260, -500, 260, 100]} s={0.8} noFog />, { tod: "divine" }),
-    b("yard", "mid", -190, () => [kr(-110, { expr: "happy" }), ya(-300, { expr: "smile" })], (f, p, X) => <>{ropeCard(X, -110, -300, 6, true)}<Card x={X(-110)} z={ZK - 6} svg={glowSVG(0.8)} box={[-260, -500, 260, 100]} s={0.8} noFog /></>, { tod: "divine" }),
+    b("yard", "xclose", 0, () => [kr(0, { expr: "happy" }), ya(-300, { expr: "happy" })], (f, p, X) => <>{tiedCards(X, 0)}<Card x={X(0)} z={ZK - 6} svg={glowSVG(0.9)} box={[-260, -500, 260, 100]} s={0.8} noFog /></>, { tod: "divine" }),
+    b("yard", "close", 0, () => [kr(0, { expr: "happy" })], (f, p, X) => <><Card x={X(0)} z={ZK - 6} svg={glowSVG(1)} box={[-260, -500, 260, 100]} s={0.8} noFog />{tiedCards(X, 0)}</>, { tod: "divine" }),
+    b("yard", "mid", -80, () => [kr(0, { expr: "happy" }), ya(-300, { expr: "smile" })], (f, p, X) => <>{tiedCards(X, 0)}<Card x={X(0)} z={ZK - 6} svg={glowSVG(0.8)} box={[-260, -500, 260, 100]} s={0.8} noFog /></>, { tod: "divine" }),
   ],
   42: [
-    b("yard", "full", -100, () => [kr(-110, { expr: "happy" }), ya(-300, { expr: "smile" })], (f, p, X) => ropeCard(X, -110, -300, 6, true), { tod: "golden", tr: "dissolve" }),
-    b("yard", "sky" as Lens, 0, () => [kr(-110, { expr: "happy" }), ya(-300, { expr: "smile" })], (f, p, X) => ropeCard(X, -110, -300, 6, true), { tod: "golden" }),
+    b("yard", "full", -60, () => [kr(0, { expr: "happy" }), ya(-300, { expr: "smile" })], (f, p, X) => tiedCards(X, 0), { tod: "golden", tr: "dissolve" }),
+    b("yard", "sky" as Lens, 0, () => [kr(0, { expr: "happy" }), ya(-300, { expr: "smile" })], (f, p, X) => tiedCards(X, 0), { tod: "golden" }),
   ],
   // ---- outro L43-L45
   43: [
@@ -353,15 +448,15 @@ const BEATS: Record<number, BDef[]> = {
     b("yard", "mid", 120, () => [ya(-230, { expr: "smile" }), kr(120, { expr: "happy" })], undefined, { tod: "golden" }),
   ],
   44: [
-    b("yard", "mid", 120, (f) => [ya(-230, { expr: "smile" }), kr(120, { expr: "happy", pose: { R: { a: 150, b: 15 + 25 * Math.sin(f * 0.35), l1: 30, l2: 28 } } })], undefined, { tod: "golden" }),
-    b("yard", "close", 120, (f) => [ya(-230, { expr: "smile" }), kr(120, { expr: "happy", pose: { R: { a: 150, b: 15 + 25 * Math.sin(f * 0.35), l1: 30, l2: 28 } } })], undefined, { tod: "golden" }),
-    b("yard", "full", -50, () => [ya(-230, { expr: "happy" }), kr(120, { expr: "happy" })], undefined, { tod: "golden" }),
+    S("yard", "mid", 120, (f) => { const rh = G.aimW(G.RIG_K, 120, 0, 1, 168, -250 + 14 * Math.sin(f * 0.35)); return { a: [ya(-230, { expr: "smile" }), kr(120, { expr: "happy", pose: { R: { ...rh.pose, front: true } } })], c: () => null }; }, { tod: "golden" }),
+    S("yard", "close", 120, (f) => { const rh = G.aimW(G.RIG_K, 120, 0, 1, 168, -250 + 14 * Math.sin(f * 0.35)); return { a: [ya(-230, { expr: "smile" }), kr(120, { expr: "happy", pose: { R: { ...rh.pose, front: true } } })], c: () => null }; }, { tod: "golden" }),
+    S("yard", "full", -90, lapS(-200), { tod: "golden" }),
   ],
   45: [
-    b("yard", "full", -50, () => [ya(-230, { expr: "smile" }), kr(120, { expr: "happy" })], undefined, { tod: "golden" }),
+    S("yard", "full", -90, lapS(-200), { tod: "golden" }),
     b("yard", "close", 120, () => [ya(-230, { expr: "smile" }), kr(120, { expr: "wink" })], undefined, { tod: "golden" }),
-    b("yard", "mid", -50, () => [ya(-230, { expr: "happy" }), kr(120, { expr: "happy" })], undefined, { tod: "golden" }),
-    b("yard", "wide", -50, () => [ya(-230, { expr: "smile" }), kr(120, { expr: "surprise" })], undefined, { tod: "golden" }),
+    S("yard", "mid", -90, lapS(-200), { tod: "golden" }),
+    S("yard", "wide", -90, lapS(-200), { tod: "golden" }),
   ],
 };
 
